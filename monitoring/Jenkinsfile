@@ -1,0 +1,48 @@
+// Potok skryptowy monitoring_szwagierczak (Część 2, pkt 4) - uruchamiany co 15 minut
+properties([
+    pipelineTriggers([cron('H/15 * * * *')]),
+    disableConcurrentBuilds(),
+    buildDiscarder(logRotator(numToKeepStr: '100'))
+])
+
+def IP_PROD = '10.0.10.104'
+def IP_AGH  = '10.0.10.105'
+def NAZWA   = 'www.szwagierczak.lan'
+
+// Zamknięta lista sprawdzeń: pary [opis, polecenie]
+def sprawdzenia = [
+    ["Portal PROD: GET http://${NAZWA}/ (kod 200)",
+     "test \"\$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://${NAZWA}/)\" = 200"],
+    ["Portal PROD: GET http://${NAZWA}/health (tekst OK)",
+     "test \"\$(curl -s --max-time 5 http://${NAZWA}/health | tr -d '[:space:]')\" = OK"],
+    ["Portal PROD po adresie IP: GET http://${IP_PROD}/health (tekst OK)",
+     "test \"\$(curl -s --max-time 5 http://${IP_PROD}/health | tr -d '[:space:]')\" = OK"],
+    ["DNS PROD (BIND ${IP_PROD}): A ${NAZWA} = ${IP_PROD}",
+     "test \"\$(dig +short +time=3 +tries=1 @${IP_PROD} ${NAZWA} A)\" = ${IP_PROD}"],
+    ["AdGuard Home (${IP_AGH}): A ${NAZWA} = ${IP_PROD}",
+     "dig +short +time=3 +tries=1 @${IP_AGH} ${NAZWA} A | grep -qx ${IP_PROD}"]
+]
+
+node('agent_szwagierczak') {
+    def nieudane = []
+    stage('Sprawdzenia PROD') {
+        for (int i = 0; i < sprawdzenia.size(); i++) {
+            def opis = sprawdzenia[i][0]
+            def kod = sh(script: sprawdzenia[i][1], returnStatus: true)
+            echo((kod == 0 ? 'OK    ' : 'BŁĄD  ') + opis)
+            if (kod != 0) { nieudane << opis }
+        }
+    }
+    stage('Wynik') {
+        if (nieudane) {
+            currentBuild.result = 'FAILURE'
+            mail to: 'Miki513574003@gmail.com',
+                 subject: "ALARM monitoring_szwagierczak #${env.BUILD_NUMBER}: ${nieudane.size()} nieudane sprawdzenia",
+                 body: "Nieudane sprawdzenia platformy produkcyjnej:\n- " + nieudane.join('\n- ') +
+                       "\n\nZadanie: ${env.JOB_NAME}\nBudowanie: #${env.BUILD_NUMBER}\nLogi: ${env.BUILD_URL}console\n"
+            error("Nieudane sprawdzenia: ${nieudane.join('; ')}")
+        } else {
+            echo 'Wszystkie sprawdzenia zakończone powodzeniem'
+        }
+    }
+}
