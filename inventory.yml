@@ -1,0 +1,21 @@
+---
+# Inwentarz serwerów portalu. Środowisko wybiera się opcją --limit test lub --limit prod.
+# Połączenie odbywa się na dedykowane konto deploy (Część 1 projektu).
+all:
+  children:
+    portal:
+      children:
+        test:
+          hosts:
+            test.szwagierczak.lan:
+              ansible_host: 10.0.10.103
+          vars:
+            portal_srodowisko: TEST
+        prod:
+          hosts:
+            prod.szwagierczak.lan:
+              ansible_host: 10.0.10.104
+          vars:
+            portal_srodowisko: PROD
+      vars:
+        ansible_user: deploy
